@@ -1,7 +1,7 @@
 import { FLUIDS } from '../physics/fluidDb';
 import { API526_ORIFICES } from '../physics/relief';
 import type { FormState } from '../formTypes';
-import { NumField, SelectField, Card } from './Fields';
+import { NumField, SelectField, CheckboxField, Card } from './Fields';
 
 type Setter = (patch: Partial<FormState>) => void;
 
@@ -126,13 +126,21 @@ export function InputsPanel(props: {
             span2
           />
           {form.scenario === 'fire' ? (
-            <NumField
-              label="Environment factor F"
-              value={form.fireF}
-              step={0.05}
-              onChange={(v) => setForm({ fireF: v })}
-              title="1.0 bare vessel; ~0.3 insulated (typical); consult API 521 Table 5 for rigorous values"
-            />
+            <>
+              <NumField
+                label="Environment factor F"
+                value={form.fireF}
+                step={0.05}
+                onChange={(v) => setForm({ fireF: v })}
+                title="Worley KS-PR-DEG-0140 6.10.11.3.2: 1.0 bare vessel; fire-rated/well-maintained insulation may justify F as low as 0.025 (API 521 minimum); poorly-maintained or OSBL insulation min F = 0.3"
+              />
+              <CheckboxField
+                label="Partially confined fire (A^1.0)"
+                checked={form.confinedFire}
+                onChange={(v) => setForm({ confinedFire: v })}
+                title="Worley 6.10.11.3.3: for partially confined fires, use wetted-area exponent 1.0 instead of 0.82 to account for higher heat flux and fuller wetted-surface exposure"
+              />
+            </>
           ) : (
             <NumField
               label="Heat input"
@@ -142,10 +150,25 @@ export function InputsPanel(props: {
             />
           )}
         </div>
+        <p className="hint">
+          Formulas are the API 521 basis Worley KS-PR-DEG-0140 requires ("Pressure relief valves
+          shall be sized per the latest edition of API STD 520/521", Section 5.2.2).
+        </p>
       </Card>
 
       <Card title="PSV">
         <div className="field-grid">
+          <SelectField
+            label="Valve type"
+            value={form.valveType}
+            onChange={(v) => setForm({ valveType: v })}
+            options={[
+              { value: 'conventional', label: 'Conventional' },
+              { value: 'balancedBellows', label: 'Balanced bellows' },
+              { value: 'pilotOperated', label: 'Pilot operated' },
+            ]}
+            span2
+          />
           <NumField
             label="Set pressure"
             unit="barg"
@@ -153,16 +176,18 @@ export function InputsPanel(props: {
             onChange={(v) => setForm({ setPressure_barg: v })}
           />
           <NumField
-            label="Overpressure"
+            label="Overpressure (accumulation)"
             unit="%"
             value={form.overpressurePct}
             onChange={(v) => setForm({ overpressurePct: v })}
+            title="Worley KS-PR-DEG-0140 6.7.2.1 (ASME Sec VIII): 10% single valve / 16% multiple valves for non-fire cases, 21% for fire-only relief. PED jurisdictions: fixed 10% (does not apply to fire case)."
           />
           <NumField
             label="Blowdown"
             unit="%"
             value={form.blowdownPct}
             onChange={(v) => setForm({ blowdownPct: v })}
+            title="Worley 6.8: vapour valves typically 5-7%; liquid/dual-certified valves in vapour service 15-25% or more"
           />
           <SelectField
             label="Orifice (API 526)"
@@ -195,6 +220,13 @@ export function InputsPanel(props: {
             value={form.Kc}
             step={0.05}
             onChange={(v) => setForm({ Kc: v })}
+          />
+          <NumField
+            label="Vessel wall failure temp."
+            unit="degC"
+            value={form.vesselWallFailureTemp_C}
+            onChange={(v) => setForm({ vesselWallFailureTemp_C: v })}
+            title="Worley 6.10.11.4.2: 1100 degF (593 degC) typical for carbon steel. Continued fire exposure once a relief device is open can still raise vapour-filled vessel wall temperature to failure."
           />
         </div>
       </Card>
@@ -269,6 +301,11 @@ export function InputsPanel(props: {
             title="Superimposed backpressure at the flare header or atmosphere (0 = atmospheric)"
           />
         </div>
+        <p className="hint">
+          Isothermal compressible flow model (Worley KS-PR-DEG-0130 4.2/4.3: recommended for
+          high-Mach discharge lines and locating sonic conditions). Discharge Mach number should
+          stay at or below 0.75 (KS-PR-DEG-0140 5.4.3.3/5.4.3.4).
+        </p>
       </Card>
 
       <Card title="Simulation">

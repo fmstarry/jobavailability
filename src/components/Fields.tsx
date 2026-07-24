@@ -49,6 +49,24 @@ export function SelectField<T extends string>(props: {
   );
 }
 
+export function CheckboxField(props: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  span2?: boolean;
+  title?: string;
+}) {
+  const { label, checked, onChange, span2, title } = props;
+  return (
+    <div className={`field${span2 ? ' span2' : ''}`} title={title}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 'auto' }} />
+        {label}
+      </label>
+    </div>
+  );
+}
+
 export function Card(props: { title: string; children: ReactNode; extra?: ReactNode }) {
   return (
     <div className="card">

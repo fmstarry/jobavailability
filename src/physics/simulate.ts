@@ -8,9 +8,9 @@
 // with (T, P, phase) recovered each step via the fixed-volume flash.
 
 import type { Fluid } from './fluidDb';
-import { flashMV, vapourSpecificEnthalpy, type FlashResult } from './flash';
+import { flashMV, vapourSpecificEnthalpy, requiredReliefRate, type FlashResult } from './flash';
 import { fireHeatInput, vesselVolume, type VesselGeometry } from './fireHeat';
-import { gasStateAtValve, reliefMassFlow, type ReliefValveConfig } from './relief';
+import { gasStateAtValve, reliefMassFlow, backPressureStabilityFactor, type ReliefValveConfig } from './relief';
 import { inletPressureDrop, dischargePipeFlow, type PipeSpec } from './pipeFlow';
 import { twoPhasePoints, phasePoint } from './properties';
 import { prParams, solveZ } from './pr-eos';
@@ -31,12 +31,14 @@ export interface SimulationInputs {
   initial: InitialConditions;
   scenario: ScenarioType;
   fireF: number;
+  confinedFire: boolean;
   constantHeatKW: number;
   valve: ReliefValveConfig;
   inletPipe: PipeSpec;
   dischargePipe: PipeSpec;
   dischargeTerminalPressure: number; // Pa absolute
   atmPressure: number; // Pa
+  vesselWallFailureTemp: number; // K
   totalTime: number; // s
   dt: number; // s
   muGas: number; // Pa.s
@@ -48,6 +50,7 @@ export interface TimeStepResult {
   P_gauge: number; // Pa
   twoPhase: boolean;
   isSupercritical: boolean;
+  nearCritical: boolean; // T >= 90% of Tc, per Worley 6.10.11.4.1 item 2
   liquidVolFrac: number;
   vapourMassFrac: number;
   valveOpen: boolean;
@@ -56,9 +59,17 @@ export interface TimeStepResult {
   inletDp: number; // Pa
   inletDpFrac: number; // fraction of set pressure
   builtUpBackPressure_gauge: number; // Pa
+  dischargeExitMach: number;
+  dischargeInletMach: number;
+  dischargeExitChoked: boolean; // isothermal choking (M = 1/sqrt(k)) at pipe exit
+  dischargeRhoV2Exit: number; // kg/(m.s^2)
+  dischargeStaticTExit: number; // K, adiabatic/stagnation-corrected static T at exit
   massInVessel: number; // kg
   fireHeatKW: number;
   totalMassRelieved: number; // kg, cumulative
+  requiredReliefRate: number; // kg/s, valve-independent rate needed to hold dP/dt = 0 right now
+  wallTempExceeded: boolean; // T >= vesselWallFailureTemp, per Worley 6.10.11.4.2
+  stabilityMarginPa: number; // (overpressure + blowdown) - (backpressure*factor + inlet dP), Pa; conventional-valve chatter check per 5.4.2.2
 }
 
 export function initializeVessel(
@@ -117,9 +128,11 @@ export function runSimulation(inputs: SimulationInputs): TimeStepResult[] {
 
     const fireHeatKW =
       inputs.scenario === 'fire'
-        ? fireHeatInput(vessel, flash.liquidVolFrac, inputs.fireF) / 1000
+        ? fireHeatInput(vessel, flash.liquidVolFrac, inputs.fireF, inputs.confinedFire) / 1000
         : inputs.constantHeatKW;
     const Q = fireHeatKW * 1000; // W
+    const hOut = vapourSpecificEnthalpy(flash.T, flash.P, fluid);
+    const requiredRateVal = requiredReliefRate(M, U, V, Q, hOut, fluid);
 
     if (!valveOpen && flash.P >= openPressure) valveOpen = true;
     if (valveOpen && flash.P <= reseatPressure) valveOpen = false;
@@ -129,14 +142,28 @@ export function runSimulation(inputs: SimulationInputs): TimeStepResult[] {
     let inletDp = 0;
     let inletDpFrac = 0;
     let backP_abs = inputs.dischargeTerminalPressure;
+    let dischargeExitMach = 0;
+    let dischargeInletMach = 0;
+    let dischargeExitChoked = false;
+    let dischargeRhoV2Exit = 0;
+    let dischargeStaticTExit = flash.T;
 
     if (valveOpen) {
       const gasState = gasStateAtValve(flash.T, flash.P, fluid);
       let P2 = prevP2Guess;
       let relief = reliefMassFlow(gasState, P2, fluid, valve);
+      let disch = dischargePipeFlow(
+        relief.mdot,
+        flash.T,
+        gasState.k,
+        fluid,
+        inputs.dischargePipe,
+        inputs.dischargeTerminalPressure,
+        inputs.muGas,
+      );
       for (let outer = 0; outer < 3; outer++) {
         relief = reliefMassFlow(gasState, P2, fluid, valve);
-        const disch = dischargePipeFlow(
+        disch = dischargePipeFlow(
           relief.mdot,
           flash.T,
           gasState.k,
@@ -151,6 +178,11 @@ export function runSimulation(inputs: SimulationInputs): TimeStepResult[] {
       mdot = relief.mdot;
       choked = relief.choked;
       prevP2Guess = P2;
+      dischargeExitMach = disch.exitMach;
+      dischargeInletMach = disch.inletMach;
+      dischargeExitChoked = disch.exitChoked;
+      dischargeRhoV2Exit = disch.rhoV2Exit;
+      dischargeStaticTExit = disch.staticTemperatureExit;
 
       const inlet = inletPressureDrop(
         mdot,
@@ -163,12 +195,22 @@ export function runSimulation(inputs: SimulationInputs): TimeStepResult[] {
       inletDpFrac = inlet.frac;
     }
 
+    // Conventional-valve stability/chatter check per Worley KS-PR-DEG-0140
+    // Section 5.4.2.2: "Overpressure + Blowdown >= Backpressure + Total
+    // Inlet Pressure Drop" (backpressure term x0.1 for bellows/pilot
+    // valves, which are largely isolated from backpressure).
+    const bpFactor = backPressureStabilityFactor(valve.valveType);
+    const stabilityMarginPa =
+      setPressureAbs * (valve.overpressureFrac + valve.blowdownFrac) -
+      (bpFactor * (backP_abs - inputs.atmPressure) + inletDp);
+
     results.push({
       t,
       T: flash.T,
       P_gauge: flash.P - inputs.atmPressure,
       twoPhase: flash.twoPhase,
       isSupercritical: flash.isSupercritical,
+      nearCritical: flash.T >= 0.9 * fluid.Tc,
       liquidVolFrac: flash.liquidVolFrac,
       vapourMassFrac: flash.vapourMassFrac,
       valveOpen,
@@ -177,14 +219,21 @@ export function runSimulation(inputs: SimulationInputs): TimeStepResult[] {
       inletDp,
       inletDpFrac,
       builtUpBackPressure_gauge: backP_abs - inputs.atmPressure,
+      dischargeExitMach,
+      dischargeInletMach,
+      dischargeExitChoked,
+      dischargeRhoV2Exit,
+      dischargeStaticTExit,
       massInVessel: M,
       fireHeatKW,
       totalMassRelieved,
+      wallTempExceeded: flash.T >= inputs.vesselWallFailureTemp,
+      stabilityMarginPa,
+      requiredReliefRate: requiredRateVal,
     });
 
     if (step === nSteps) break;
 
-    const hOut = valveOpen ? vapourSpecificEnthalpy(flash.T, flash.P, fluid) : 0;
     const dM = -mdot * inputs.dt;
     const dU = (Q - mdot * hOut) * inputs.dt;
     M = Math.max(M + dM, V * 1e-4);

@@ -68,8 +68,17 @@ function solveSegmentHeight(fracFull: number, R: number): number {
   return 0.5 * (lo + hi);
 }
 
-export function fireHeatInput(geom: VesselGeometry, liquidVolFrac: number, F: number): number {
+// exponent: 0.82 for unconfined pool fires (default). Worley KS-PR-DEG-0140
+// Section 6.10.11.3.3 (citing API 521 Section 4.4.13.3) recommends raising
+// the wetted-area exponent to 1.0 for partially confined fires to account
+// for higher heat fluxes and more complete exposure of the wetted surface.
+export function fireHeatInput(
+  geom: VesselGeometry,
+  liquidVolFrac: number,
+  F: number,
+  confined = false,
+): number {
   const A = wettedFireArea(geom, liquidVolFrac);
   if (A <= 0) return 0;
-  return 43200 * F * Math.pow(A, 0.82);
+  return 43200 * F * Math.pow(A, confined ? 1.0 : 0.82);
 }

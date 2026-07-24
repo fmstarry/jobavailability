@@ -146,3 +146,35 @@ export function vapourSpecificEnthalpy(T: number, P: number, fluid: Fluid): numb
   const { vapour } = twoPhasePoints(T, P, fluid, p);
   return (vapour.h * 1000) / fluid.MW; // J/kg
 }
+
+// Required relieving rate [kg/s] to hold dP/dt = 0 in the vessel, given
+// the current heat input rate and the specific enthalpy of the exiting
+// stream. This is derived directly from the mass/energy balance used by
+// the simulation (dM/dt = -W, dU/dt = Q - W*h_out) and the flash's
+// pressure response to M and U, evaluated at fixed V:
+//
+//   dP/dt = (dP/dM)|_U * dM/dt + (dP/dU)|_M * dU/dt
+//         = -(dP/dM)*W + (dP/dU)*(Q - W*h_out)
+//
+// Setting dP/dt = 0 and solving for W gives the true, valve-independent
+// required relieving rate -- unlike inverting the API 520 orifice
+// equation at a valve's own simulated flow (which is circular, since
+// that flow is itself Kd*A*P*G and always inverts back to the same A).
+// Valid uniformly across two-phase, liquid-full and supercritical states
+// since it only relies on the same PR-EOS flash used throughout.
+export function requiredReliefRate(
+  M_kg: number,
+  U_J: number,
+  V_m3: number,
+  Q_W: number,
+  h_out_J_per_kg: number,
+  fluid: Fluid,
+): number {
+  const dM = Math.max(1e-6, M_kg * 1e-5);
+  const dU = Math.max(1, Math.abs(U_J) * 1e-6);
+  const dPdM = (flashMV(M_kg + dM, U_J, V_m3, fluid).P - flashMV(M_kg - dM, U_J, V_m3, fluid).P) / (2 * dM);
+  const dPdU = (flashMV(M_kg, U_J + dU, V_m3, fluid).P - flashMV(M_kg, U_J - dU, V_m3, fluid).P) / (2 * dU);
+  const denom = dPdM + h_out_J_per_kg * dPdU;
+  if (Math.abs(denom) < 1e-9) return 0;
+  return Math.max(0, (Q_W * dPdU) / denom);
+}

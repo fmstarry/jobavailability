@@ -17,13 +17,14 @@ function App() {
   const setForm = (patch: Partial<FormState>) => setFormState((f) => ({ ...f, ...patch }));
 
   const fluid = useMemo(() => getFluid(form.fluidId), [form.fluidId]);
+  const simInputs = useMemo(() => toSimulationInputs(form), [form]);
 
   const handleRun = () => {
     setRunning(true);
     setError(null);
     setTimeout(() => {
       try {
-        const inputs = toSimulationInputs(form);
+        const inputs = simInputs;
         const t0 = performance.now();
         const res = runSimulation(inputs);
         setResults(res);
@@ -85,9 +86,11 @@ function App() {
               fluid={fluid}
               atmPressure={form.atmPressure_bar * 1e5}
               selectedOrificeArea_m2={orificeArea_m2(form)}
-              Kd={form.Kd}
-              Kc={form.Kc}
+              valve={simInputs.valve}
               setPressureBarg={form.setPressure_barg}
+              inletPipe={simInputs.inletPipe}
+              muGas={form.muGas_cP * 1e-3}
+              onApplyOrifice={(letter) => setForm({ orificeLetter: letter })}
             />
             <PhaseDiagram fluid={fluid} results={results} setPressureBarg={form.setPressure_barg} />
             <TimeSeriesCharts results={results} setPressureBarg={form.setPressure_barg} />

@@ -28,6 +28,8 @@ export function TimeSeriesCharts(props: { results: TimeStepResult[]; setPressure
     backP: r.builtUpBackPressure_gauge / 1e5,
     heat: r.fireHeatKW,
     valveOpen: r.valveOpen ? 1 : 0,
+    exitMach: r.dischargeExitMach,
+    inletMach: r.dischargeInletMach,
   }));
 
   return (
@@ -116,6 +118,31 @@ export function TimeSeriesCharts(props: { results: TimeStepResult[]; setPressure
             <YAxis tick={{ fontSize: 11 }} unit=" barg" width={70} />
             <Tooltip formatter={(v) => Number(v).toFixed(2)} labelFormatter={(v) => `t=${Number(v).toFixed(2)} min`} />
             <Line type="monotone" dataKey="backP" stroke="#8250df" dot={false} isAnimationActive={false} name="Built-up backpressure (barg)" />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="card chart-card">
+        <h3>Discharge Piping Mach Number vs Time</h3>
+        <p className="desc">
+          Isothermal compressible flow (Worley-recommended for high-Mach lines). Red dashed line
+          = 0.75 discharge Mach limit (KS-PR-DEG-0140 5.4.3.3/5.4.3.4).
+        </p>
+        <ResponsiveContainer width="100%" height={220}>
+          <LineChart data={data} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+            <CartesianGrid strokeOpacity={0.3} />
+            <XAxis dataKey="tmin" tick={{ fontSize: 11 }} />
+            <YAxis
+              tick={{ fontSize: 11 }}
+              width={70}
+              domain={[0, (max: number) => Math.max(1, max * 1.1)]}
+              tickFormatter={(v) => Number(v).toFixed(2)}
+            />
+            <Tooltip formatter={(v) => Number(v).toFixed(3)} labelFormatter={(v) => `t=${Number(v).toFixed(2)} min`} />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <ReferenceLine y={0.75} stroke="#d1242f" strokeDasharray="4 4" label={{ value: '0.75', fontSize: 10 }} />
+            <Line type="monotone" dataKey="exitMach" stroke="#8250df" dot={false} isAnimationActive={false} name="Exit Mach" />
+            <Line type="monotone" dataKey="inletMach" stroke="#1f6feb" dot={false} isAnimationActive={false} name="Pipe inlet Mach" />
           </LineChart>
         </ResponsiveContainer>
       </div>

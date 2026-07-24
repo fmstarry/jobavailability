@@ -4,7 +4,7 @@
 import type { VesselOrientation } from './physics/fireHeat';
 import type { ScenarioType, SimulationInputs } from './physics/simulate';
 import { getFluid } from './physics/fluidDb';
-import { API526_ORIFICES } from './physics/relief';
+import { API526_ORIFICES, type ValveType } from './physics/relief';
 
 export interface FormState {
   fluidId: string;
@@ -20,6 +20,7 @@ export interface FormState {
 
   scenario: ScenarioType;
   fireF: number;
+  confinedFire: boolean; // Worley 6.10.11.3.3: partially confined fires use A^1.0 instead of A^0.82
   constantHeatKW: number;
 
   setPressure_barg: number;
@@ -29,6 +30,8 @@ export interface FormState {
   customOrifice_mm2: number;
   Kd: number;
   Kc: number;
+  valveType: ValveType;
+  vesselWallFailureTemp_C: number; // Worley 6.10.11.4.2: 1100 degF (593 degC) for carbon steel
 
   inletDiameter_mm: number;
   inletLength_m: number;
@@ -75,6 +78,7 @@ export function toSimulationInputs(form: FormState): SimulationInputs {
     },
     scenario: form.scenario,
     fireF: form.fireF,
+    confinedFire: form.confinedFire,
     constantHeatKW: form.constantHeatKW,
     valve: {
       orificeArea: orificeArea_m2(form),
@@ -84,7 +88,9 @@ export function toSimulationInputs(form: FormState): SimulationInputs {
       overpressureFrac: form.overpressurePct / 100,
       blowdownFrac: form.blowdownPct / 100,
       atmPressure,
+      valveType: form.valveType,
     },
+    vesselWallFailureTemp: form.vesselWallFailureTemp_C + 273.15,
     inletPipe: {
       diameter: form.inletDiameter_mm / 1000,
       length: form.inletLength_m,
@@ -121,15 +127,18 @@ export const PROPANE_FIRE_PRESET: FormState = {
 
   scenario: 'fire',
   fireF: 1.0,
+  confinedFire: false,
   constantHeatKW: 500,
 
   setPressure_barg: 46,
-  overpressurePct: 10,
+  overpressurePct: 21,
   blowdownPct: 7,
   orificeLetter: 'M',
   customOrifice_mm2: 2323,
   Kd: 0.975,
   Kc: 1.0,
+  valveType: 'conventional',
+  vesselWallFailureTemp_C: 593,
 
   inletDiameter_mm: 150,
   inletLength_m: 3,
